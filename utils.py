@@ -22,15 +22,51 @@ def save_high_score(score):
     except IOError:
         return False
 
-def draw_text(surface, text, size, x, y, color, font_name=None, center=False, bold=False):
+def get_chinese_font(size, bold=False):
+    chinese_fonts = [
+        "microsoftyahei",
+        "simhei",
+        "msyh",
+        "simsun",
+        "pingfang",
+        "hiraginosansgb",
+        "stkaiti",
+        "stsong"
+    ]
+    
+    for font_name in chinese_fonts:
+        try:
+            font = pygame.font.SysFont(font_name, size, bold=bold)
+            test_surface = font.render("测试", True, (255, 255, 255))
+            if test_surface.get_width() > 0:
+                return font
+        except:
+            continue
+    
     try:
+        font = pygame.font.Font(None, size)
         if bold:
-            font = pygame.font.Font(None, size)
             font.set_bold(True)
+        return font
+    except:
+        return pygame.font.Font(None, size)
+
+def draw_text(surface, text, size, x, y, color, font_name=None, center=False, bold=False):
+    has_chinese = any('\u4e00' <= c <= '\u9fff' for c in text)
+    
+    try:
+        if has_chinese:
+            font = get_chinese_font(size, bold=bold)
+        elif font_name:
+            font = pygame.font.Font(font_name, size)
+            if bold:
+                font.set_bold(True)
         else:
             font = pygame.font.Font(None, size)
+            if bold:
+                font.set_bold(True)
     except:
-        font = pygame.font.Font(None, size)
+        font = get_chinese_font(size, bold=bold) if has_chinese else pygame.font.Font(None, size)
     
     text_surface = font.render(text, True, color)
     text_rect = text_surface.get_rect()
@@ -44,21 +80,25 @@ def draw_text(surface, text, size, x, y, color, font_name=None, center=False, bo
     return text_rect
 
 def draw_rounded_rect(surface, color, rect, border_radius=0, width=0):
-    x, y, w, h = rect
-    
-    if border_radius <= 0:
-        pygame.draw.rect(surface, color, rect, width)
-        return
-    
-    border_radius = min(border_radius, w // 2, h // 2)
-    
-    pygame.draw.rect(surface, color, (x + border_radius, y, w - 2 * border_radius, h), width)
-    pygame.draw.rect(surface, color, (x, y + border_radius, w, h - 2 * border_radius), width)
-    
-    pygame.draw.circle(surface, color, (x + border_radius, y + border_radius), border_radius, width)
-    pygame.draw.circle(surface, color, (x + w - border_radius, y + border_radius), border_radius, width)
-    pygame.draw.circle(surface, color, (x + border_radius, y + h - border_radius), border_radius, width)
-    pygame.draw.circle(surface, color, (x + w - border_radius, y + h - border_radius), border_radius, width)
+    try:
+        pygame.draw.rect(surface, color, rect, width, border_radius=border_radius)
+    except TypeError:
+        x, y, w, h = rect
+        if border_radius <= 0:
+            pygame.draw.rect(surface, color, rect, width)
+            return
+        
+        border_radius = min(border_radius, w // 2, h // 2)
+        
+        if width == 0:
+            pygame.draw.rect(surface, color, (x + border_radius, y, w - 2 * border_radius, h))
+            pygame.draw.rect(surface, color, (x, y + border_radius, w, h - 2 * border_radius))
+            pygame.draw.circle(surface, color, (x + border_radius, y + border_radius), border_radius)
+            pygame.draw.circle(surface, color, (x + w - border_radius, y + border_radius), border_radius)
+            pygame.draw.circle(surface, color, (x + border_radius, y + h - border_radius), border_radius)
+            pygame.draw.circle(surface, color, (x + w - border_radius, y + h - border_radius), border_radius)
+        else:
+            pygame.draw.rect(surface, color, rect, width)
 
 def draw_button(surface, text, x, y, width, height, 
                 bg_color=DARK_GRAY, hover_color=BLUE, text_color=WHITE,
