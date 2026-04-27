@@ -1,19 +1,29 @@
 import pygame
 from config import (
-    SCREEN_WIDTH, SCREEN_HEIGHT,
+    SCREEN_WIDTH, SCREEN_HEIGHT, FPS,
     GAME_STATE_MENU, GAME_STATE_PLANE_SELECT,
-    GAME_STATE_PLAYING, GAME_STATE_PAUSED, GAME_STATE_GAME_OVER,
-    WHITE, BLACK
+    GAME_STATE_PLAYING, GAME_STATE_PAUSED, GAME_STATE_GAME_OVER
 )
 from ui import MainMenu, PlaneSelectScreen
 from game import Game
 
 def main():
     pygame.init()
-    pygame.mixer.init()
+    
+    try:
+        pygame.mixer.init()
+        mixer_available = True
+    except:
+        mixer_available = False
     
     screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
     pygame.display.set_caption("飞机大战 - Plane Wars")
+    
+    icon_surface = pygame.Surface((32, 32), pygame.SRCALPHA)
+    pygame.draw.polygon(icon_surface, (60, 150, 255), [
+        (16, 2), (28, 22), (32, 30), (16, 26), (0, 30), (4, 22)
+    ])
+    pygame.display.set_icon(icon_surface)
     
     clock = pygame.time.Clock()
     
@@ -33,6 +43,7 @@ def main():
         for event in events:
             if event.type == pygame.QUIT:
                 running = False
+                break
             
             if current_state == GAME_STATE_GAME_OVER:
                 if event.type == pygame.KEYDOWN:
@@ -44,6 +55,9 @@ def main():
                     elif event.key == pygame.K_m:
                         game.reset()
                         current_state = GAME_STATE_MENU
+        
+        if not running:
+            break
         
         if current_state == GAME_STATE_MENU:
             main_menu.set_selected_plane_type(selected_plane_type)
@@ -76,7 +90,7 @@ def main():
                 current_state = GAME_STATE_GAME_OVER
         
         pygame.display.flip()
-        clock.tick(60)
+        clock.tick(FPS)
     
     pygame.quit()
 

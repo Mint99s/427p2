@@ -1,27 +1,43 @@
 import pygame
 import random
+import math
 from config import (
     SCREEN_WIDTH, SCREEN_HEIGHT,
-    PLANE_TYPES, ENEMY_TYPES, POWERUP_TYPES,
-    BLUE, GREEN, RED, YELLOW
+    ENEMY_TYPES, POWERUP_TYPES,
+    RED, GREEN, YELLOW, CYAN, ORANGE, WHITE
 )
 from utils import (
     create_plane_surface, create_bullet_surface,
-    create_powerup_surface
+    create_missile_surface, create_laser_surface,
+    create_powerup_surface, create_explosion_frame,
+    create_shield_surface
 )
 
 class Bullet(pygame.sprite.Sprite):
-    def __init__(self, x, y, speed, damage, color, is_player=True):
+    def __init__(self, x, y, speed, damage, color, is_player=True, bullet_type="normal"):
         super().__init__()
-        self.width = 4 if is_player else 6
-        self.height = 12 if is_player else 8
-        self.image = create_bullet_surface(self.width, self.height, color, is_player)
+        self.is_player = is_player
+        self.damage = damage
+        self.speed = speed
+        self.bullet_type = bullet_type
+        
+        if is_player:
+            if bullet_type == "laser":
+                self.width = 8
+                self.height = 25
+            else:
+                self.width = 6
+                self.height = 16
+        else:
+            self.width = 8
+            self.height = 10
+        
+        self.image = create_bullet_surface(self.width, self.height, color, is_player, bullet_type)
         self.rect = self.image.get_rect()
         self.rect.centerx = x
-        self.rect.bottom = y if is_player else y + self.height
-        self.speed = speed
-        self.damage = damage
-        self.is_player = is_player
+        self.rect.centery = y
+        
+        self.radius = min(self.width, self.height) // 2
     
     def update(self):
         if self.is_player:
@@ -35,16 +51,17 @@ class Bullet(pygame.sprite.Sprite):
 class LaserBeam(pygame.sprite.Sprite):
     def __init__(self, x, y, damage):
         super().__init__()
-        self.width = 20
+        self.damage = damage
+        
+        self.width = 24
         self.height = SCREEN_HEIGHT
-        self.image = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
-        pygame.draw.rect(self.image, (0, 200, 255, 200), (0, 0, self.width, self.height))
-        pygame.draw.rect(self.image, (255, 255, 255, 255), (0, 0, self.width, self.height), 2)
+        self.image = create_laser_surface(self.width, self.height, CYAN)
         self.rect = self.image.get_rect()
         self.rect.centerx = x
-        self.rect.bottom = y
-        self.damage = damage
-        self.lifetime = 500
+        self.rect.top = y
+        
+        self.radius = self.width // 2
+        self.lifetime = 400
         self.created_time = pygame.time.get_ticks()
     
     def update(self):
@@ -53,42 +70,44 @@ class LaserBeam(pygame.sprite.Sprite):
             self.kill()
 
 class Missile(pygame.sprite.Sprite):
-    def __init__(self, x, y, damage, target_group):
+    def __init__(self, x, y, damage, target_group=None):
         super().__init__()
-        self.width = 8
-        self.height = 16
-        self.image = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
-        pygame.draw.ellipse(self.image, (255, 100, 0), (0, 0, self.width, self.height))
-        pygame.draw.ellipse(self.image, (255, 255, 255), (0, 0, self.width, self.height), 1)
+        self.damage = damage
+        self.speed = 12
+        self.target_group = target_group
+        self.target = None
+        self.turn_speed = 4
+        
+        self.width = 10
+        self.height = 20
+        self.image = create_missile_surface(self.width, self.height, ORANGE)
         self.rect = self.image.get_rect()
         self.rect.centerx = x
         self.rect.bottom = y
-        self.speed = 10
-        self.damage = damage
-        self.target_group = target_group
-        self.target = None
-        self.turn_speed = 3
+        
+        self.radius = min(self.width, self.height) // 2
     
     def update(self):
         if not self.target or not self.target.alive():
             if self.target_group:
                 closest = None
-                min_distance = float('inf')
+                min_dist_sq = float('inf')
                 for enemy in self.target_group:
-                    distance = (enemy.rect.centerx - self.rect.centerx) ** 2 + (enemy.rect.centery - self.rect.centery) ** 2
-                    if distance < min_distance:
-                        min_distance = distance
+                    dx = enemy.rect.centerx - self.rect.centerx
+                    dy = enemy.rect.centery - self.rect.centery
+                    dist_sq = dx * dx + dy * dy
+                    if dist_sq < min_dist_sq:
+                        min_dist_sq = dist_sq
                         closest = enemy
                 self.target = closest
         
         if self.target and self.target.alive():
-            dx = self.target.rect.centerx - self.rect.centerx
-            dy = self.target.rect.centery - self.rect.centery
-            
-            if dx > 0:
-                self.rect.x += min(self.turn_speed, dx)
-            elif dx < 0:
-                self.rect.x -= min(self.turn_speed, -dx)
+            target_dx = self.target.rect.centerx - self.rect.centerx
+            if abs(target_dx) > 2:
+                if target_dx > 0:
+                    self.rect.x += min(self.turn_speed, target_dx)
+                else:
+                    self.rect.x -= min(self.turn_speed, -target_dx)
         
         self.rect.y -= self.speed
         
@@ -101,55 +120,60 @@ class Enemy(pygame.sprite.Sprite):
         self.enemy_type = enemy_type
         self.config = ENEMY_TYPES[enemy_type]
         
-        self.health = int(self.config["health"] * difficulty_multiplier)
+        self.base_health = self.config["health"]
+        self.health = int(self.base_health * difficulty_multiplier)
         self.max_health = self.health
-        self.speed = int(self.config["speed"] * min(difficulty_multiplier, 1.5))
+        self.base_speed = self.config["speed"]
+        self.speed = int(self.base_speed * min(difficulty_multiplier, 1.8))
         self.score = self.config["score"]
         self.damage = self.config["damage"]
         self.fire_rate = self.config["fire_rate"]
         self.color = self.config["color"]
+        self.size = self.config["size"]
         
-        if enemy_type == "small":
-            self.width = 30
-            self.height = 30
-        elif enemy_type == "medium":
-            self.width = 50
-            self.height = 50
-        elif enemy_type == "large":
-            self.width = 70
-            self.height = 70
-        else:
-            self.width = 100
-            self.height = 100
+        self.width = self.size[0]
+        self.height = self.size[1]
         
         self.image = create_plane_surface(self.width, self.height, self.color, is_player=False)
         self.rect = self.image.get_rect()
         
-        self.rect.x = random.randint(0, SCREEN_WIDTH - self.width)
+        self.rect.x = random.randint(0, max(0, SCREEN_WIDTH - self.width))
         self.rect.y = -self.height
         
         self.last_fire_time = 0
         self.move_direction = random.choice([-1, 1])
         self.move_timer = 0
+        self.target_x = self.rect.x
+        
+        self.radius = min(self.width, self.height) // 3
     
     def update(self):
         self.rect.y += self.speed
         
-        self.move_timer += 1
-        if self.move_timer > 60:
-            self.move_timer = 0
-            if random.random() < 0.3:
-                self.move_direction *= -1
-        
         if self.enemy_type in ["medium", "large", "boss"]:
-            self.rect.x += self.move_direction * 2
+            self.move_timer += 1
+            if self.move_timer > 90:
+                self.move_timer = 0
+                if random.random() < 0.4:
+                    self.move_direction *= -1
+                    self.target_x = self.rect.x + self.move_direction * random.randint(50, 150)
+            
+            dx = self.target_x - self.rect.x
+            if abs(dx) > 1:
+                move_amount = min(abs(dx), self.speed * 2)
+                if dx > 0:
+                    self.rect.x += move_amount
+                else:
+                    self.rect.x -= move_amount
             
             if self.rect.left <= 0:
                 self.rect.left = 0
                 self.move_direction = 1
+                self.target_x = random.randint(0, SCREEN_WIDTH - self.width)
             if self.rect.right >= SCREEN_WIDTH:
                 self.rect.right = SCREEN_WIDTH
                 self.move_direction = -1
+                self.target_x = random.randint(0, SCREEN_WIDTH - self.width)
         
         if self.rect.top > SCREEN_HEIGHT:
             self.kill()
@@ -174,8 +198,11 @@ class PowerUp(pygame.sprite.Sprite):
         self.powerup_type = powerup_type
         self.config = POWERUP_TYPES[powerup_type]
         
-        self.size = 30
-        self.image = create_powerup_surface(self.size, self.config["color"], powerup_type)
+        self.size = 32
+        self.color = self.config["color"]
+        self.icon = self.config["icon"]
+        
+        self.image = create_powerup_surface(self.size, self.color, self.icon, pulse=False)
         self.rect = self.image.get_rect()
         self.rect.centerx = x
         self.rect.centery = y
@@ -184,9 +211,16 @@ class PowerUp(pygame.sprite.Sprite):
         self.effect = self.config["effect"]
         self.value = self.config["value"]
         self.duration = self.config["duration"]
+        
+        self.radius = self.size // 2
+        self.pulse_timer = 0
     
     def update(self):
         self.rect.y += self.speed
+        
+        self.pulse_timer += 1
+        if self.pulse_timer % 10 == 0:
+            self.image = create_powerup_surface(self.size, self.color, self.icon, pulse=True)
         
         if self.rect.top > SCREEN_HEIGHT:
             self.kill()
@@ -194,42 +228,31 @@ class PowerUp(pygame.sprite.Sprite):
 class Explosion(pygame.sprite.Sprite):
     def __init__(self, x, y, size="small"):
         super().__init__()
-        self.size = size
-        self.frame_images = []
         
         if size == "small":
-            self.max_size = 30
-            self.frame_count = 8
-        elif size == "medium":
-            self.max_size = 50
+            self.max_size = 35
             self.frame_count = 10
-        else:
-            self.max_size = 80
+        elif size == "medium":
+            self.max_size = 55
             self.frame_count = 12
-        
-        for i in range(self.frame_count):
-            frame_size = int(self.max_size * (i + 1) / self.frame_count)
-            surface = pygame.Surface((frame_size, frame_size), pygame.SRCALPHA)
-            alpha = int(255 * (1 - i / self.frame_count))
-            
-            color = (
-                min(255, 255 - i * 20),
-                min(255, 150 - i * 15),
-                0,
-                alpha
-            )
-            pygame.draw.circle(surface, color, (frame_size // 2, frame_size // 2), frame_size // 2 - 2)
-            pygame.draw.circle(surface, (255, 255, 255, alpha), (frame_size // 2, frame_size // 2), frame_size // 2 - 2, 1)
-            
-            self.frame_images.append(surface)
+        else:
+            self.max_size = 90
+            self.frame_count = 15
         
         self.current_frame = 0
-        self.image = self.frame_images[0]
-        self.rect = self.image.get_rect()
-        self.rect.center = (x, y)
-        
-        self.frame_rate = 50
+        self.frame_rate = 40
         self.last_update = pygame.time.get_ticks()
+        
+        self.x = x
+        self.y = y
+        
+        self._update_image()
+    
+    def _update_image(self):
+        progress = self.current_frame / self.frame_count
+        size = int(self.max_size * (0.5 + progress * 0.5))
+        self.image = create_explosion_frame(size, progress)
+        self.rect = self.image.get_rect(center=(self.x, self.y))
     
     def update(self):
         current_time = pygame.time.get_ticks()
@@ -240,10 +263,7 @@ class Explosion(pygame.sprite.Sprite):
             if self.current_frame >= self.frame_count:
                 self.kill()
             else:
-                old_center = self.rect.center
-                self.image = self.frame_images[self.current_frame]
-                self.rect = self.image.get_rect()
-                self.rect.center = old_center
+                self._update_image()
 
 class PlayerShield(pygame.sprite.Sprite):
     def __init__(self, player, duration, health):
@@ -254,24 +274,25 @@ class PlayerShield(pygame.sprite.Sprite):
         self.max_health = health
         self.created_time = pygame.time.get_ticks()
         
-        self.radius = player.rect.width // 2 + 10
-        self.image = pygame.Surface((self.radius * 2, self.radius * 2), pygame.SRCALPHA)
-        self.rect = self.image.get_rect()
-        self.update_position()
+        self.radius = player.rect.width // 2 + 12
+        self._update_image()
+        
+        self.radius = int(self.radius * 0.7)
     
-    def update_position(self):
+    def _update_image(self):
+        health_percent = self.health / self.max_health if self.max_health > 0 else 0
+        self.image = create_shield_surface(int(self.radius * 1.5), CYAN, health_percent)
+        self.rect = self.image.get_rect()
         self.rect.center = self.player.rect.center
     
     def update(self):
-        self.update_position()
+        self.rect.center = self.player.rect.center
         
         current_time = pygame.time.get_ticks()
         if current_time - self.created_time > self.duration or self.health <= 0:
             self.kill()
         
-        self.image.fill((0, 0, 0, 0))
-        alpha = int(200 * (self.health / self.max_health))
-        pygame.draw.circle(self.image, (0, 200, 255, alpha), (self.radius, self.radius), self.radius - 2, 3)
+        self._update_image()
     
     def take_damage(self, damage):
         self.health -= damage

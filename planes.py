@@ -1,8 +1,7 @@
 import pygame
-import random
 from config import (
     SCREEN_WIDTH, SCREEN_HEIGHT,
-    PLANE_TYPES, BLUE, GREEN, RED
+    PLANE_TYPES, BLUE, GREEN, RED, CYAN, ORANGE
 )
 from utils import create_plane_surface
 from sprites import Bullet, LaserBeam, Missile, PlayerShield
@@ -24,14 +23,23 @@ class PlayerPlane(pygame.sprite.Sprite):
         self.skill_name = self.config["skill"]
         self.skill_cooldown = self.config["skill_cooldown"]
         self.color = self.config["color"]
+        self.accent_color = self.config["accent_color"]
+        self.bullet_count = self.config.get("bullet_count", 1)
         
-        self.width = 50
-        self.height = 60
-        self.image = create_plane_surface(self.width, self.height, self.color, is_player=True)
+        self.width = 55
+        self.height = 70
+        
+        self.image = create_plane_surface(
+            self.width, self.height, 
+            self.color, self.accent_color, 
+            is_player=True, detail_level=3
+        )
         self.rect = self.image.get_rect()
         
         self.rect.centerx = SCREEN_WIDTH // 2
-        self.rect.bottom = SCREEN_HEIGHT - 20
+        self.rect.bottom = SCREEN_HEIGHT - 30
+        
+        self.radius = min(self.width, self.height) // 3
         
         self.last_fire_time = 0
         self.last_skill_time = 0
@@ -47,7 +55,7 @@ class PlayerPlane(pygame.sprite.Sprite):
         self.invincible = False
         self.invincible_end = 0
         
-        self.hidden = False
+        self.invincible_blink = 0
     
     def update(self, keys=None, current_time=None):
         if current_time is None:
@@ -89,6 +97,9 @@ class PlayerPlane(pygame.sprite.Sprite):
                 self.rect.top = 0
             if self.rect.bottom > SCREEN_HEIGHT:
                 self.rect.bottom = SCREEN_HEIGHT
+        
+        if self.invincible:
+            self.invincible_blink += 1
     
     def can_fire(self, current_time):
         if current_time - self.last_fire_time > self.fire_rate:
@@ -97,16 +108,37 @@ class PlayerPlane(pygame.sprite.Sprite):
         return False
     
     def fire(self, bullet_group, all_sprites):
-        bullet = Bullet(
-            self.rect.centerx,
-            self.rect.top,
-            speed=12,
-            damage=self.damage,
-            color=self.color,
-            is_player=True
-        )
-        bullet_group.add(bullet)
-        all_sprites.add(bullet)
+        if self.bullet_count >= 2:
+            offset = 15
+            bullet1 = Bullet(
+                self.rect.centerx - offset,
+                self.rect.top,
+                speed=12,
+                damage=self.damage,
+                color=self.color,
+                is_player=True
+            )
+            bullet2 = Bullet(
+                self.rect.centerx + offset,
+                self.rect.top,
+                speed=12,
+                damage=self.damage,
+                color=self.color,
+                is_player=True
+            )
+            bullet_group.add(bullet1, bullet2)
+            all_sprites.add(bullet1, bullet2)
+        else:
+            bullet = Bullet(
+                self.rect.centerx,
+                self.rect.top,
+                speed=12,
+                damage=self.damage,
+                color=self.color,
+                is_player=True
+            )
+            bullet_group.add(bullet)
+            all_sprites.add(bullet)
     
     def use_skill(self, all_sprites, bullet_group, enemy_group, sound_manager=None):
         if not self.skill_ready:
@@ -116,7 +148,7 @@ class PlayerPlane(pygame.sprite.Sprite):
         self.last_skill_time = pygame.time.get_ticks()
         
         if sound_manager:
-            sound_manager.play_sound("powerup")
+            pass
         
         return self._execute_skill(all_sprites, bullet_group, enemy_group)
     
@@ -135,7 +167,7 @@ class PlayerPlane(pygame.sprite.Sprite):
         self.health -= damage
         
         self.invincible = True
-        self.invincible_end = pygame.time.get_ticks() + 1000
+        self.invincible_end = pygame.time.get_ticks() + 1500
         
         if self.health <= 0:
             self.health = 0
@@ -152,7 +184,7 @@ class PlayerPlane(pygame.sprite.Sprite):
     
     def boost_fire_rate(self, amount, duration):
         self.fire_rate_boost = amount
-        self.fire_rate = self.base_fire_rate - amount
+        self.fire_rate = max(50, self.base_fire_rate - amount)
         self.fire_rate_boost_end = pygame.time.get_ticks() + duration
     
     def add_shield(self, health, duration):
@@ -167,13 +199,20 @@ class PlayerPlane(pygame.sprite.Sprite):
             return 0
         remaining = self.skill_cooldown - (pygame.time.get_ticks() - self.last_skill_time)
         return max(0, remaining)
+    
+    def draw(self, surface):
+        if self.invincible:
+            if self.invincible_blink % 10 < 5:
+                surface.blit(self.image, self.rect)
+        else:
+            surface.blit(self.image, self.rect)
 
 class LightningPlane(PlayerPlane):
     def __init__(self):
         super().__init__("lightning")
     
     def _execute_skill(self, all_sprites, bullet_group, enemy_group):
-        laser = LaserBeam(self.rect.centerx, self.rect.top, self.damage * 3)
+        laser = LaserBeam(self.rect.centerx, 0, self.damage * 4)
         all_sprites.add(laser)
         bullet_group.add(laser)
         return laser
@@ -183,7 +222,7 @@ class WarriorPlane(PlayerPlane):
         super().__init__("warrior")
     
     def _execute_skill(self, all_sprites, bullet_group, enemy_group):
-        shield = self.add_shield(100, 8000)
+        shield = self.add_shield(150, 10000)
         all_sprites.add(shield)
         return shield
 
@@ -194,11 +233,11 @@ class PhoenixPlane(PlayerPlane):
     def _execute_skill(self, all_sprites, bullet_group, enemy_group):
         missiles = []
         for i in range(3):
-            offset_x = (i - 1) * 20
+            offset_x = (i - 1) * 25
             missile = Missile(
                 self.rect.centerx + offset_x,
                 self.rect.top,
-                self.damage * 2,
+                self.damage * 3,
                 enemy_group
             )
             missiles.append(missile)
